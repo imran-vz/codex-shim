@@ -96,11 +96,28 @@ class CodexConfig:
     # Helpers
     # --------------------------------------------------------------------- #
 
+    def is_shimmed(self) -> bool:
+        """Return True if the config currently contains shim data."""
+        data = self._load()
+        if data is None:
+            return False
+        return data.get("model_provider") == _SHIM_PROVIDER_TABLE
+
     def _maybe_backup(self) -> None:
         if self.backup_path is None or self.backup_path.exists():
             return
-        if self.path.exists():
-            self.backup_path.write_text(self.path.read_text())
+        if not self.path.exists():
+            return
+        # Never back up a config that already contains shim data —
+        # that would overwrite the real original with shimmed content.
+        if self.is_shimmed():
+            print(
+                f"Warning: {self.path} already contains shim config and no backup exists. "
+                f"Skipping backup to avoid recording shimmed state as the original.",
+                file=sys.stderr,
+            )
+            return
+        self.backup_path.write_text(self.path.read_text())
 
     def _load(self) -> dict[str, Any] | None:
         if not self.path.exists():

@@ -136,3 +136,80 @@ class TestRemoveShim:
         assert 'theme = "dark"' in text
         assert "vibeproxy_shim" not in text
         assert 'model = "gpt-5.5"' not in text
+
+
+class TestIsShimmed:
+    def test_returns_false_for_unshimmed(self, config_pair):
+        config_path, backup_path = config_pair
+        config_path.write_text('model = "gpt-4"\n')
+        cc = CodexConfig(config_path, backup_path)
+        assert cc.is_shimmed() is False
+
+    def test_returns_true_when_shimmed(self, config_pair):
+        config_path, backup_path = config_pair
+        cc = CodexConfig(config_path, backup_path)
+        cc.install_shim("gpt-5.5", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        assert cc.is_shimmed() is True
+
+    def test_returns_false_after_remove(self, config_pair):
+        config_path, backup_path = config_pair
+        config_path.write_text('model = "gpt-4"\n')
+        cc = CodexConfig(config_path, backup_path)
+        cc.install_shim("gpt-5.5", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        cc.remove_shim()
+        assert cc.is_shimmed() is False
+
+    def test_returns_false_for_missing_file(self, config_pair):
+        config_path, backup_path = config_pair
+        cc = CodexConfig(config_path, backup_path)
+        assert cc.is_shimmed() is False
+
+
+class TestDoubleEnable:
+    """Ensure enabling the shim twice never overwrites the original backup."""
+
+    def test_double_enable_preserves_original_backup(self, config_pair):
+        config_path, backup_path = config_pair
+        config_path.write_text('model = "gpt-4"\n')
+        cc = CodexConfig(config_path, backup_path)
+
+        cc.install_shim("gpt-5.5", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        cc.install_shim("kimi-k2", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+
+        # Backup must still contain the original unshimmed config
+        assert 'model = "gpt-4"' in backup_path.read_text()
+        assert "vibeproxy_shim" not in backup_path.read_text()
+
+    def test_double_enable_after_backup_deleted_does_not_record_shimmed(self, config_pair, capsys):
+        """If backup is lost while shim is active, re-enabling must NOT back up the shimmed config."""
+        config_path, backup_path = config_pair
+        config_path.write_text('model = "gpt-4"\ntheme = "dark"\n')
+        cc = CodexConfig(config_path, backup_path)
+
+        # First enable -- creates valid backup
+        cc.install_shim("gpt-5.5", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        assert backup_path.exists()
+
+        # Simulate backup being deleted while shim is active
+        backup_path.unlink()
+
+        # Second enable -- must NOT back up the shimmed config
+        cc.install_shim("kimi-k2", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        assert not backup_path.exists()  # no backup created from shimmed state
+
+        captured = capsys.readouterr()
+        assert "already contains shim config" in captured.err
+
+    def test_disable_after_lost_backup_still_strips_shim(self, config_pair, capsys):
+        """Even without a backup, disable should strip shim keys cleanly."""
+        config_path, backup_path = config_pair
+        config_path.write_text('model = "gpt-4"\ntheme = "dark"\n')
+        cc = CodexConfig(config_path, backup_path)
+
+        cc.install_shim("gpt-5.5", "http://localhost:8317/v1", config_path.parent / "catalog.json")
+        backup_path.unlink()  # simulate lost backup
+
+        cc.remove_shim()
+        text = config_path.read_text()
+        assert "vibeproxy_shim" not in text
+        assert 'theme = "dark"' in text

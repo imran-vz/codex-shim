@@ -1,23 +1,86 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from typing import Any
 from urllib.request import urlopen
-
 
 PROVIDER_NAME = "vibeproxy_shim"
 VIBEPROXY_URL = "http://127.0.0.1:8318"
 VIBEPROXY_API_URL = "http://127.0.0.1:8317"
 
 
-_ACRONYMS = {"gpt", "ai", "api", "cli", "url", "http", "https", "json", "yaml", "sql", "css", "html", "js", "ts", "xml", "svg", "pdf", "png", "jpg", "jpeg", "gif", "webp", "mp3", "mp4", "wasm", "cpu", "gpu", "ram", "ssd", "ssh", "dns", "tcp", "udp", "ip", "id", "uuid", "jwt", "oauth", "saml", "sso", "ldap", "gpu", "tpu", "npu", "llm", "rlhf", "rag"}
+_ACRONYMS = {
+    "gpt",
+    "ai",
+    "api",
+    "cli",
+    "url",
+    "http",
+    "https",
+    "json",
+    "yaml",
+    "sql",
+    "css",
+    "html",
+    "js",
+    "ts",
+    "xml",
+    "svg",
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "mp3",
+    "mp4",
+    "wasm",
+    "cpu",
+    "gpu",
+    "ram",
+    "ssd",
+    "ssh",
+    "dns",
+    "tcp",
+    "udp",
+    "ip",
+    "id",
+    "uuid",
+    "jwt",
+    "oauth",
+    "saml",
+    "sso",
+    "ldap",
+    "gpu",
+    "tpu",
+    "npu",
+    "llm",
+    "rlhf",
+    "rag",
+}
 
 
 def _title_case(value: str) -> str:
     """Title-case with small-word handling and known-acronym uppercasing."""
-    small = {"a", "an", "the", "and", "but", "or", "for", "nor", "on", "at", "to", "from", "via", "in", "of"}
+    small = {
+        "a",
+        "an",
+        "the",
+        "and",
+        "but",
+        "or",
+        "for",
+        "nor",
+        "on",
+        "at",
+        "to",
+        "from",
+        "via",
+        "in",
+        "of",
+    }
     words = value.split()
     if not words:
         return value
@@ -73,7 +136,9 @@ class VibeProxySettings:
                 continue
             # Skip non-chat / non-coding models
             lower_id = model_id.lower()
-            if any(x in lower_id for x in ("image", "embedding", "tts", "whisper", "dall")):
+            if any(
+                x in lower_id for x in ("image", "embedding", "tts", "whisper", "dall")
+            ):
                 continue
 
             owned_by = str(row.get("owned_by") or "unknown").strip()

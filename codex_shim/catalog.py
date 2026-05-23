@@ -5,7 +5,6 @@ from pathlib import Path
 
 from .settings import PROVIDER_NAME, VibeProxyModel, default_model_slug
 
-
 PLAN_TIERS = ["free", "plus", "pro", "team", "business", "enterprise"]
 
 
@@ -69,7 +68,13 @@ def write_catalog(models: list[VibeProxyModel], path: Path) -> Path:
     return path
 
 
-def write_config(models: list[VibeProxyModel], path: Path, catalog_path: Path, base_url: str, provider_name: str | None = None) -> Path:
+def write_config(
+    models: list[VibeProxyModel],
+    path: Path,
+    catalog_path: Path,
+    base_url: str,
+    provider_name: str | None = None,
+) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     default_slug = default_model_slug(models)
     name = provider_name or default_slug
@@ -91,7 +96,12 @@ stream_idle_timeout_ms = 600000
     return path
 
 
-def codex_config_overrides(catalog_path: Path, default_slug: str, base_url: str, provider_name: str | None = None) -> list[str]:
+def codex_config_overrides(
+    catalog_path: Path,
+    default_slug: str,
+    base_url: str,
+    provider_name: str | None = None,
+) -> list[str]:
     name = provider_name or default_slug
     return [
         f'model="{_toml_escape(default_slug)}"',
@@ -101,9 +111,9 @@ def codex_config_overrides(catalog_path: Path, default_slug: str, base_url: str,
         f'model_providers.{PROVIDER_NAME}.base_url="{_toml_escape(base_url)}"',
         f'model_providers.{PROVIDER_NAME}.wire_api="responses"',
         f'model_providers.{PROVIDER_NAME}.experimental_bearer_token="dummy"',
-        f'model_providers.{PROVIDER_NAME}.request_max_retries=3',
-        f'model_providers.{PROVIDER_NAME}.stream_max_retries=3',
-        f'model_providers.{PROVIDER_NAME}.stream_idle_timeout_ms=600000',
+        f"model_providers.{PROVIDER_NAME}.request_max_retries=3",
+        f"model_providers.{PROVIDER_NAME}.stream_max_retries=3",
+        f"model_providers.{PROVIDER_NAME}.stream_idle_timeout_ms=600000",
     ]
 
 

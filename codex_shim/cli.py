@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 from .catalog import codex_config_overrides, write_catalog, write_config
 from .config import CodexConfig
-from .settings import VIBEPROXY_URL, VIBEPROXY_API_URL, VibeProxySettings, default_model_slug
-
+from .settings import (
+    VIBEPROXY_API_URL,
+    VIBEPROXY_URL,
+    VibeProxySettings,
+    default_model_slug,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_DIR = PROJECT_ROOT / ".codex-shim"
@@ -21,28 +25,45 @@ CODEX_CONFIG_BACKUP_PATH = RUNTIME_DIR / "config.toml.before-codex-shim"
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="codex-shim")
-    parser.add_argument("--vibeproxy-url", default=VIBEPROXY_URL,
-                        help="URL for fetching the model list (default: http://127.0.0.1:8318)")
-    parser.add_argument("--vibeproxy-api-url", default=VIBEPROXY_API_URL,
-                        help="URL for the Responses/Chat API (default: http://127.0.0.1:8317)")
+    parser.add_argument(
+        "--vibeproxy-url",
+        default=VIBEPROXY_URL,
+        help="URL for fetching the model list (default: http://127.0.0.1:8318)",
+    )
+    parser.add_argument(
+        "--vibeproxy-api-url",
+        default=VIBEPROXY_API_URL,
+        help="URL for the Responses/Chat API (default: http://127.0.0.1:8317)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("generate")
     sub.add_parser("list")
     sub.add_parser("enable")
     sub.add_parser("disable")
-    sub.add_parser("patch-app", help="Patch Codex Desktop model dropdown to allow custom catalog models.")
-    sub.add_parser("restore-app", help="Restore Codex Desktop app.asar from the pre-patch backup.")
+    sub.add_parser(
+        "patch-app",
+        help="Patch Codex Desktop model dropdown to allow custom catalog models.",
+    )
+    sub.add_parser(
+        "restore-app", help="Restore Codex Desktop app.asar from the pre-patch backup."
+    )
 
-    model_parser = sub.add_parser("model", help="List or set the active shim model in Codex config.")
+    model_parser = sub.add_parser(
+        "model", help="List or set the active shim model in Codex config."
+    )
     model_sub = model_parser.add_subparsers(dest="model_command", required=True)
     model_sub.add_parser("list")
     use_parser = model_sub.add_parser("use")
     use_parser.add_argument("model_slug")
 
-    codex_parser = sub.add_parser("codex", help="Run Codex CLI with opt-in shim config overrides.")
+    codex_parser = sub.add_parser(
+        "codex", help="Run Codex CLI with opt-in shim config overrides."
+    )
     codex_parser.add_argument("args", nargs=argparse.REMAINDER)
 
-    app_parser = sub.add_parser("app", help="Launch Codex Desktop with opt-in shim config overrides.")
+    app_parser = sub.add_parser(
+        "app", help="Launch Codex Desktop with opt-in shim config overrides."
+    )
     app_parser.add_argument("-m", "--model", dest="model_slug")
     app_parser.add_argument("path", nargs="?", default=".")
 
@@ -59,7 +80,9 @@ def main(argv: list[str] | None = None) -> int:
         models = VibeProxySettings(args.vibeproxy_url).load()
         default_slug = _resolve_model_slug(models, None)
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
+        config.install_shim(
+            default_slug, base_url, CATALOG_PATH, provider_name=default_slug
+        )
         return 0
     if args.command == "disable":
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
@@ -77,7 +100,9 @@ def main(argv: list[str] | None = None) -> int:
             models = VibeProxySettings(args.vibeproxy_url).load()
             default_slug = _resolve_model_slug(models, args.model_slug)
             config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-            config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
+            config.install_shim(
+                default_slug, base_url, CATALOG_PATH, provider_name=default_slug
+            )
             print(f"Active Codex shim model: {args.model_slug}")
             return 0
     if args.command == "codex":
@@ -89,7 +114,9 @@ def main(argv: list[str] | None = None) -> int:
         models = VibeProxySettings(args.vibeproxy_url).load()
         default_slug = _resolve_model_slug(models, args.model_slug)
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
+        config.install_shim(
+            default_slug, base_url, CATALOG_PATH, provider_name=default_slug
+        )
         exec_codex_app(args.path)
         return 0
     return 2
@@ -99,7 +126,9 @@ def generate(vibeproxy_url: str, base_url: str) -> None:
     models = VibeProxySettings(vibeproxy_url).load()
     write_catalog(models, CATALOG_PATH)
     default_slug = default_model_slug(models)
-    write_config(models, CONFIG_PATH, CATALOG_PATH, base_url, provider_name=default_slug)
+    write_config(
+        models, CONFIG_PATH, CATALOG_PATH, base_url, provider_name=default_slug
+    )
     print(f"Generated {len(models)} model entries:")
     print(f"  catalog: {CATALOG_PATH}")
     print(f"  config:  {CONFIG_PATH}")
@@ -110,7 +139,9 @@ def list_models(vibeproxy_url: str) -> int:
     models = VibeProxySettings(vibeproxy_url).load()
     width = max([len(m.slug) for m in models] + [4])
     for model in models:
-        print(f"{model.slug:<{width}}  {model.display_name}  ->  {model.model} ({model.owned_by})")
+        print(
+            f"{model.slug:<{width}}  {model.display_name}  ->  {model.model} ({model.owned_by})"
+        )
     return 0
 
 
@@ -133,8 +164,14 @@ def exec_codex_app(path: str) -> None:
 def _quit_codex_app() -> None:
     script = 'tell application "Codex" to if it is running then quit'
     try:
-        subprocess.run(["osascript", "-e", script], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["osascript", "-e", script],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         import time
+
         time.sleep(1.0)
     except OSError:
         pass
@@ -158,7 +195,10 @@ def patch_codex_app() -> int:
     if not backup.exists():
         backup.write_bytes(app_asar.read_bytes())
         print(f"Backed up original app.asar to {backup}.")
-    versioned_backup = RUNTIME_DIR / f"app.asar.before-codex-shim-model-picker-patch.{_app_asar_hash(app_asar)[:12]}"
+    versioned_backup = (
+        RUNTIME_DIR
+        / f"app.asar.before-codex-shim-model-picker-patch.{_app_asar_hash(app_asar)[:12]}"
+    )
     if not versioned_backup.exists():
         versioned_backup.write_bytes(app_asar.read_bytes())
         print(f"Backed up current app.asar to {versioned_backup}.")
@@ -166,13 +206,19 @@ def patch_codex_app() -> int:
     _quit_codex_app()
     if workdir.exists():
         import shutil
+
         shutil.rmtree(workdir)
     workdir.mkdir(parents=True)
 
-    subprocess.run(["npx", "--yes", "asar", "extract", str(app_asar), str(workdir)], check=True)
+    subprocess.run(
+        ["npx", "--yes", "asar", "extract", str(app_asar), str(workdir)], check=True
+    )
     bundle_file = _find_model_queries_bundle(workdir, needle, replacement)
     if bundle_file is None:
-        print("Could not find the expected model picker filter in Codex Desktop.", file=sys.stderr)
+        print(
+            "Could not find the expected model picker filter in Codex Desktop.",
+            file=sys.stderr,
+        )
         return 1
     text = bundle_file.read_text()
     changed = False
@@ -180,11 +226,16 @@ def patch_codex_app() -> int:
         print("Codex Desktop model picker patch is already applied.")
     elif needle in text:
         bundle_file.write_text(text.replace(needle, replacement))
-        subprocess.run(["npx", "--yes", "asar", "pack", str(workdir), str(app_asar)], check=True)
+        subprocess.run(
+            ["npx", "--yes", "asar", "pack", str(workdir), str(app_asar)], check=True
+        )
         changed = True
         print("Patched Codex Desktop model picker allowlist filter.")
     else:
-        print("Could not find the expected model picker filter in Codex Desktop.", file=sys.stderr)
+        print(
+            "Could not find the expected model picker filter in Codex Desktop.",
+            file=sys.stderr,
+        )
         return 1
     if changed:
         _resign_codex_app()
@@ -205,11 +256,13 @@ def restore_codex_app_bundle() -> int:
 
 def _has_command(command: str) -> bool:
     from shutil import which
+
     return which(command) is not None
 
 
 def _app_asar_hash(path: Path) -> str:
     import hashlib
+
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
@@ -217,7 +270,9 @@ def _app_asar_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def _find_model_queries_bundle(workdir: Path, needle: str, replacement: str) -> Path | None:
+def _find_model_queries_bundle(
+    workdir: Path, needle: str, replacement: str
+) -> Path | None:
     assets_dir = workdir / "webview" / "assets"
     if not assets_dir.exists():
         return None
@@ -242,8 +297,7 @@ def _resign_codex_app() -> None:
 
 
 def _foreground_codex_app() -> None:
-    import time
-    script = '''
+    script = """
 tell application "Codex" to activate
 delay 0.5
 tell application "System Events"
@@ -261,9 +315,14 @@ tell application "System Events"
     end tell
   end if
 end tell
-'''
+"""
     try:
-        subprocess.run(["osascript", "-e", script], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["osascript", "-e", script],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     except OSError:
         pass
 
@@ -271,7 +330,9 @@ end tell
 def _override_args(vibeproxy_url: str, base_url: str) -> list[str]:
     models = VibeProxySettings(vibeproxy_url).load()
     default_slug = default_model_slug(models)
-    pairs = codex_config_overrides(CATALOG_PATH, default_slug, base_url, provider_name=default_slug)
+    pairs = codex_config_overrides(
+        CATALOG_PATH, default_slug, base_url, provider_name=default_slug
+    )
     args: list[str] = []
     for pair in pairs:
         args.extend(["-c", pair])
@@ -290,11 +351,17 @@ def _resolve_model_slug(models, requested: str | None) -> str:
         return requested
     if requested in by_model and len(by_model[requested]) == 1:
         return by_model[requested][0]
-    matches = [model.slug for model in models if requested.lower() in model.display_name.lower()]
+    matches = [
+        model.slug
+        for model in models
+        if requested.lower() in model.display_name.lower()
+    ]
     if len(matches) == 1:
         return matches[0]
     if matches:
-        raise SystemExit(f"Ambiguous model {requested!r}. Matches: {', '.join(matches)}")
+        raise SystemExit(
+            f"Ambiguous model {requested!r}. Matches: {', '.join(matches)}"
+        )
     raise SystemExit(f"Unknown shim model {requested!r}. Run: codex-shim model list")
 
 
