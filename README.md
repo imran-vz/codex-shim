@@ -163,18 +163,64 @@ Codex then talks to VibeProxy directly.
 
 ---
 
-## MCP
+## MCP / Computer Use / Browser Use
 
-Codex Desktop forwards three generic MCP tools to every model:
+Codex Desktop gates plugin tools behind a proprietary server-side protocol.
+When using a custom model provider (VibeProxy), the MCP tools (Computer Use,
+Browser, etc.) are **never sent to the model** in the Responses API request.
 
-- `list_mcp_resources`
-- `list_mcp_resource_templates`
-- `read_mcp_resource`
+The shim solves this with a **tool-flattening proxy** that:
 
-It does **not** flatten individual MCP server tools into the function list.
-That's a Codex client behavior, not a shim limitation. Shim-routed models
-receive the same MCP tools as built-in OpenAI models. The model is expected
-to call `list_mcp_resources` to discover what's available.
+1. Spawns the Computer Use MCP server (`SkyComputerUseClient`)
+2. Enumerates all 10 tools via JSON-RPC `tools/list`
+3. Intercepts every `/v1/responses` request from Codex
+4. Injects the MCP tool schemas as function tools the model can call
+5. When the model calls a tool (e.g., `click`, `type_text`), routes it
+   to the MCP server and feeds the result back
+
+### Quick Start (with Computer Use)
+
+```bash
+# Terminal 1: Start the proxy (leave running)
+codex-shim proxy
+
+# Terminal 2: Point Codex at the proxy and launch
+codex-shim enable --proxy   # writes base_url=http://127.0.0.1:8320/v1
+codex-shim app .
+```
+
+Or manually:
+
+```bash
+# 1. Start proxy
+codex-shim proxy --port 8320
+
+# 2. In another terminal, generate + set config to point at proxy
+codex-shim generate
+# Edit ~/.codex/config.toml:
+#   [model_providers.vibeproxy_shim]
+#   base_url = "http://127.0.0.1:8320/v1"
+
+# 3. Restart Codex Desktop
+```
+
+The model will now see `list_apps`, `get_app_state`, `click`, `type_text`,
+`press_key`, `scroll`, `drag`, `set_value`, `select_text`, and
+`perform_secondary_action` as callable functions.
+
+### How It Works
+
+```
+Codex Desktop ── /v1/responses ──▶ Proxy (:8320) ── injects tools ──▶ VibeProxy (:8317)
+                                       │
+                                       │ model calls click()
+                                       ▼
+                              MCP Server (SkyComputerUseClient)
+                                       │
+                                       │ result
+                                       ▼
+                              Proxy feeds result back to model
+```
 
 ---
 

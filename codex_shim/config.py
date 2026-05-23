@@ -17,6 +17,20 @@ except ImportError as exc:  # pragma: no cover
 _SHIM_TOP_LEVEL_KEYS = {"model", "model_provider", "model_catalog_json"}
 _SHIM_PROVIDER_TABLE = "vibeproxy_shim"
 
+# Feature flags that must be enabled for plugin tools to be injected into
+# non-native model conversations. Without these, Computer Use / Browser Use
+# tools are gated off even though the MCP servers are running.
+_SHIM_FEATURE_FLAGS = [
+    "computer_use",
+    "browser_use",
+    "browser_use_external",
+    "enable_mcp_apps",
+    "apps",
+    "plugins",
+    "tool_call_mcp_elicitation",
+    "tool_search",
+]
+
 
 class CodexConfig:
     """Structured manipulation of the user's ~/.codex/config.toml."""
@@ -43,8 +57,13 @@ class CodexConfig:
         base_url: str,
         catalog_path: Path,
         provider_name: str | None = None,
+        proxy_port: int | None = None,
+        quiet: bool = False,
     ) -> None:
-        """Write shim-managed keys into the config, backing up first."""
+        """Write shim-managed keys into the config, backing up first.
+        
+        If proxy_port is set, base_url is rewritten to the local proxy address.
+        """
         self._maybe_backup()
         data = self._load()
         if data is None:
@@ -57,20 +76,35 @@ class CodexConfig:
         data["model"] = default_slug
         data["model_provider"] = "vibeproxy_shim"
         data["model_catalog_json"] = str(catalog_path)
+
+        effective_url = base_url
+        if proxy_port is not None:
+            effective_url = f"http://127.0.0.1:{proxy_port}/v1"
+
         providers = data.setdefault("model_providers", {})
         providers[_SHIM_PROVIDER_TABLE] = {
             "name": provider_name or default_slug,
-            "base_url": base_url,
+            "base_url": effective_url,
             "wire_api": "responses",
             "experimental_bearer_token": "dummy",
             "request_max_retries": 3,
             "stream_max_retries": 3,
             "stream_idle_timeout_ms": 600_000,
         }
+
+        # Enable feature flags required for plugin tools (Computer Use, Browser, etc.)
+        # These are model-gated by Codex and won't activate without explicit enablement
+        # when using a custom model provider.
+        features = data.setdefault("features", {})
+        for flag in _SHIM_FEATURE_FLAGS:
+            if flag not in features:
+                features[flag] = True
+
         self._save(data)
-        print(f"Installed shim config into {self.path}.")
-        if self.backup_path is not None and self.backup_path.exists():
-            print(f"Original backup: {self.backup_path}")
+        if not quiet:
+            print(f"Installed shim config into {self.path}.")
+            if self.backup_path is not None and self.backup_path.exists():
+                print(f"Original backup: {self.backup_path}")
 
     def remove_shim(self) -> None:
         """Restore backup if present, otherwise strip shim keys from config."""
@@ -125,4 +159,13 @@ class CodexConfig:
             providers.pop(_SHIM_PROVIDER_TABLE, None)
             if not providers:
                 data.pop("model_providers")
+        # Remove feature flags we injected (only if they're True, meaning
+        # we likely set them; don't remove if user explicitly set to False).
+        features = data.get("features")
+        if isinstance(features, dict):
+            for flag in _SHIM_FEATURE_FLAGS:
+                if features.get(flag) is True:
+                    del features[flag]
+            if not features:
+                data.pop("features", None)
         return data

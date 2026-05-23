@@ -8,6 +8,20 @@ from .settings import PROVIDER_NAME, VibeProxyModel, default_model_slug
 
 PLAN_TIERS = ["free", "plus", "pro", "team", "business", "enterprise"]
 
+# Tools that Codex gates behind experimental_supported_tools in the model catalog.
+# Without these, plugin tools (Computer Use, Browser, etc.) are never injected into
+# the model's function-calling tool list — even though the MCP servers are running.
+EXPERIMENTAL_SUPPORTED_TOOLS = [
+    "computer_use",
+    "browser_use",
+    "browser_use_external",
+    "apps",
+    "enable_mcp_apps",
+    "image_generation",
+    "tool_search",
+    "tool_call_mcp_elicitation",
+]
+
 
 def catalog_entry(model: VibeProxyModel) -> dict:
     context = _default_context(model)
@@ -38,7 +52,7 @@ def catalog_entry(model: VibeProxyModel) -> dict:
         "web_search_tool_type": "text_and_image",
         "supports_search_tool": False,
         "supports_parallel_tool_calls": True,
-        "experimental_supported_tools": [],
+        "experimental_supported_tools": list(EXPERIMENTAL_SUPPORTED_TOOLS),
         "input_modalities": ["text", "image"],
         "supports_image_detail_original": True,
         "shell_type": "shell_command",

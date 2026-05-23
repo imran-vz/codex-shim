@@ -18,6 +18,8 @@ CONFIG_PATH = RUNTIME_DIR / "config.toml"
 CODEX_CONFIG_PATH = Path.home() / ".codex" / "config.toml"
 CODEX_CONFIG_BACKUP_PATH = RUNTIME_DIR / "config.toml.before-codex-shim"
 
+DEFAULT_PROXY_PORT = 8320
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="codex-shim")
@@ -32,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("disable")
     sub.add_parser("patch-app", help="Patch Codex Desktop model dropdown to allow custom catalog models.")
     sub.add_parser("restore-app", help="Restore Codex Desktop app.asar from the pre-patch backup.")
+
+    proxy_parser = sub.add_parser("proxy", help="Run the MCP tool-flattening proxy between Codex and VibeProxy.")
+    proxy_parser.add_argument("--port", type=int, default=8320, help="Proxy listen port (default: 8320)")
+    proxy_parser.add_argument("--host", default="127.0.0.1", help="Proxy listen host (default: 127.0.0.1)")
 
     model_parser = sub.add_parser("model", help="List or set the active shim model in Codex config.")
     model_sub = model_parser.add_subparsers(dest="model_command", required=True)
@@ -59,7 +65,9 @@ def main(argv: list[str] | None = None) -> int:
         models = VibeProxySettings(args.vibeproxy_url).load()
         default_slug = _resolve_model_slug(models, None)
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
+        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug, proxy_port=DEFAULT_PROXY_PORT)
+        print(f"\nCodex will route through proxy at http://127.0.0.1:{DEFAULT_PROXY_PORT}")
+        print(f"Make sure the proxy is running: codex-shim proxy")
         return 0
     if args.command == "disable":
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
@@ -77,22 +85,40 @@ def main(argv: list[str] | None = None) -> int:
             models = VibeProxySettings(args.vibeproxy_url).load()
             default_slug = _resolve_model_slug(models, args.model_slug)
             config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-            config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
+            config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug, proxy_port=DEFAULT_PROXY_PORT)
             print(f"Active Codex shim model: {args.model_slug}")
             return 0
     if args.command == "codex":
         generate(args.vibeproxy_url, base_url)
         exec_codex(args.vibeproxy_url, base_url, args.args)
         return 0
+    if args.command == "proxy":
+        return run_proxy_command(args)
     if args.command == "app":
-        generate(args.vibeproxy_url, base_url)
+        generate_quiet(args.vibeproxy_url, base_url)
         models = VibeProxySettings(args.vibeproxy_url).load()
         default_slug = _resolve_model_slug(models, args.model_slug)
         config = CodexConfig(CODEX_CONFIG_PATH, CODEX_CONFIG_BACKUP_PATH)
-        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug)
-        exec_codex_app(args.path)
-        return 0
+        config.install_shim(default_slug, base_url, CATALOG_PATH, provider_name=default_slug, proxy_port=DEFAULT_PROXY_PORT, quiet=True)
+        return run_app_with_proxy(args.path, base_url, DEFAULT_PROXY_PORT)
     return 2
+
+
+def run_proxy_command(args) -> int:
+    """Run the MCP tool-flattening proxy."""
+    import asyncio
+    from .proxy import run_proxy
+    upstream = args.vibeproxy_api_url
+    if not upstream.rstrip("/").endswith("/v1"):
+        upstream = upstream.rstrip("/")
+    else:
+        # Strip /v1 since the proxy adds paths itself
+        upstream = upstream.rstrip("/").removesuffix("/v1")
+    try:
+        asyncio.run(run_proxy(upstream_url=upstream, port=args.port, host=args.host))
+    except KeyboardInterrupt:
+        print("\n[proxy] Stopped.")
+    return 0
 
 
 def generate(vibeproxy_url: str, base_url: str) -> None:
@@ -104,6 +130,14 @@ def generate(vibeproxy_url: str, base_url: str) -> None:
     print(f"  catalog: {CATALOG_PATH}")
     print(f"  config:  {CONFIG_PATH}")
     print("No files under ~/.codex were modified.")
+
+
+def generate_quiet(vibeproxy_url: str, base_url: str) -> None:
+    """Generate catalog/config without printing."""
+    models = VibeProxySettings(vibeproxy_url).load()
+    write_catalog(models, CATALOG_PATH)
+    default_slug = default_model_slug(models)
+    write_config(models, CONFIG_PATH, CATALOG_PATH, base_url, provider_name=default_slug)
 
 
 def list_models(vibeproxy_url: str) -> int:
@@ -128,6 +162,105 @@ def exec_codex_app(path: str) -> None:
     args = ["codex", "app", path]
     subprocess.Popen(args)
     _foreground_codex_app()
+
+
+def run_app_with_proxy(path: str, upstream_url: str, proxy_port: int) -> int:
+    """Start proxy in background, launch Codex, keep proxy alive until Codex quits."""
+    import signal
+    import time
+    import socket
+
+    # Kill any existing proxy on the port
+    _kill_port(proxy_port)
+
+    # Resolve upstream (strip /v1 suffix for the proxy)
+    upstream = upstream_url.rstrip("/")
+    if upstream.endswith("/v1"):
+        upstream = upstream.removesuffix("/v1")
+
+    # Spawn proxy as a background subprocess
+    proxy_proc = subprocess.Popen(
+        [sys.executable, "-m", "codex_shim.cli",
+         "--vibeproxy-api-url", upstream,
+         "proxy",
+         "--port", str(proxy_port),
+         "--host", "127.0.0.1"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+
+    # Wait for proxy to be ready (poll the port)
+    if not _wait_for_port(proxy_port, timeout=10):
+        print("Error: proxy failed to start.", file=sys.stderr)
+        proxy_proc.terminate()
+        return 1
+
+    print(f"\033[32m\u2713\033[0m Proxy running on :{proxy_port} (PID {proxy_proc.pid})")
+
+    # Launch Codex Desktop
+    _quit_codex_app()
+    codex_proc = subprocess.Popen(
+        ["codex", "app", path],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    _foreground_codex_app()
+
+    print(f"\033[32m\u2713\033[0m Codex Desktop launched")
+    print(f"  Ctrl+C to stop.")
+
+    # Wait — keep proxy alive until user interrupts or Codex quits
+    def _shutdown(signum=None, frame=None):
+        print("\n\033[33mShutting down proxy...\033[0m")
+        proxy_proc.terminate()
+        try:
+            proxy_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proxy_proc.kill()
+
+    signal.signal(signal.SIGINT, _shutdown)
+    signal.signal(signal.SIGTERM, _shutdown)
+
+    try:
+        # Poll: exit when proxy dies or user interrupts
+        while proxy_proc.poll() is None:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        _shutdown()
+
+    return 0
+
+
+def _kill_port(port: int) -> None:
+    """Kill any process listening on the given port."""
+    try:
+        result = subprocess.run(
+            ["lsof", "-ti", f":{port}"],
+            capture_output=True, text=True,
+        )
+        for pid in result.stdout.strip().split("\n"):
+            if pid.strip():
+                os.kill(int(pid.strip()), 9)
+        import time
+        time.sleep(0.5)
+    except (OSError, ValueError):
+        pass
+
+
+def _wait_for_port(port: int, host: str = "127.0.0.1", timeout: float = 10) -> bool:
+    """Poll until a port is accepting connections."""
+    import socket
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            time.sleep(0.3)
+    return False
 
 
 def _quit_codex_app() -> None:
